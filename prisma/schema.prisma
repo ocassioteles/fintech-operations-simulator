@@ -6,3 +6,27 @@ datasource db {
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+model Payment {
+  id                String             @id
+  amountInCents     Int
+  status            PaymentStatus      @default(PENDING)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  idempotencyRecord IdempotencyRecord?
+}
+
+model IdempotencyRecord {
+  idempotencyKey String   @id
+  paymentId      String   @unique
+  requestHash    String
+  createdAt      DateTime @default(now())
+  payment        Payment  @relation(fields: [paymentId], references: [id])
+}
