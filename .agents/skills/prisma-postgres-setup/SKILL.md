@@ -11,6 +11,13 @@ metadata:
 
 Procedural skill that guides you through provisioning a new Prisma Postgres database via the Management API and connecting it to a local project.
 
+## Repository safety boundary
+
+AGENTS.md takes precedence over this vendor workflow. Cloud provisioning and
+credential inspection are forbidden here. Stop; examples below are reference
+material, not authorization. Never read/write dotenv or auth stores or request
+tokens in chat. Never expose secrets through commands, logs or files.
+
 ## When to Apply
 
 Use this skill when:
@@ -42,26 +49,11 @@ Follow these steps in order. Each step includes the API call to make and how to 
 
 ### Step 1: Authenticate
 
-You need a service token. Try these methods in order:
-
-**1a. Token in the user's prompt**
-
-Check if the user included a service token in their initial message (e.g., "Set up Prisma Postgres with token eyJ..."). If so, use it **exactly as provided** — do not truncate, re-encode, or round-trip it through a file. Store it in a shell variable for subsequent calls.
-
-**1b. Token in the environment**
-
-Check for `PRISMA_SERVICE_TOKEN` in the environment or `.env` file.
-
-**1c. Ask the user to create one**
-
-If no token is available, instruct the user:
-
-> Create a service token in Prisma Console → Workspace Settings → Service Tokens.
-> Copy the token and paste it here.
-
-Read `references/auth.md` for details on service token creation.
-
-Once you have a token, store it in a shell variable (`PRISMA_SERVICE_TOKEN`) and use it for all subsequent API calls.
+The human must configure authentication outside chat through an approved native
+flow or secret manager. Never inspect token values, environment dumps, dotenv or
+auth stores. Never ask for pasted credentials. If pasted, do not repeat or use
+them; recommend revocation/rotation. Provisioning is forbidden in this repository:
+stop without executing the following reference examples.
 
 ### Step 2: List available regions
 
@@ -135,7 +127,8 @@ All five packages are required:
 - `pg` — Node.js PostgreSQL driver (used by the adapter)
 - `dotenv` — loads `.env` variables for `prisma.config.ts`
 
-2. Write the direct connection string to `.env`. **Append** to the file if it already exists — do not overwrite existing entries:
+2. Human-only setup outside this agent's scope: configure the connection through
+an approved secret mechanism. The agent must not read or write `.env`:
 
 ```
 DATABASE_URL="<direct-connection-string>"

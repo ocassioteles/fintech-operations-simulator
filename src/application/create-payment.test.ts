@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { AppError } from '../domain/errors/app-error.js';
 import { Payment } from '../domain/payment.js';
 import { PaymentStatus } from '../domain/payment-status.js';
@@ -11,6 +11,10 @@ class MockPaymentRepository implements PaymentRepository {
   private payments = new Map<string, Payment>();
   private idempotency = new Map<string, string>();
 
+  async findById(id: string): Promise<Payment | null> {
+    return this.payments.get(id) ?? null;
+  }
+
   async findOrCreateByIdempotencyKey(
     payment: Payment,
     idempotencyRecord: IdempotencyRecord
@@ -21,6 +25,11 @@ class MockPaymentRepository implements PaymentRepository {
     }
 
     this.idempotency.set(idempotencyRecord.idempotencyKey, payment.id);
+    this.payments.set(payment.id, payment);
+    return payment;
+  }
+
+  async update(payment: Payment): Promise<Payment> {
     this.payments.set(payment.id, payment);
     return payment;
   }
@@ -39,41 +48,38 @@ describe('CreatePaymentUseCase', () => {
     const input = {
       amountInCents: 100,
       idempotencyKey: 'key-1',
-      requestHash: 'hash-1',
     };
 
     const payment = await useCase.execute(input);
 
-    expect(payment.amountInCents).toBe(100);
-    expect(payment.status).toBe(PaymentStatus.PENDING);
+    assert.equal(payment.amountInCents, 100);
+    assert.equal(payment.status, PaymentStatus.PENDING);
   });
 
   it('should return the same payment record for repeated requests with same idempotency key', async () => {
     const input = {
       amountInCents: 100,
       idempotencyKey: 'key-1',
-      requestHash: 'hash-1',
     };
 
     const payment1 = await useCase.execute(input);
     const payment2 = await useCase.execute(input);
 
-    expect(payment1.id).toBe(payment2.id);
+    assert.equal(payment1.id, payment2.id);
   });
 
   it('should trigger a validation error for invalid input', async () => {
     const input = {
       amountInCents: -100, // Invalid
       idempotencyKey: '', // Invalid
-      requestHash: 'hash-1',
     };
 
     try {
       await useCase.execute(input);
       throw new Error('Should have thrown');
     } catch (error) {
-      expect(error instanceof AppError).toBe(true);
-      expect((error as AppError).statusCode).toBe(400);
+      assert.ok(error instanceof AppError);
+      assert.equal((error as AppError).statusCode, 400);
     }
   });
 
@@ -81,7 +87,6 @@ describe('CreatePaymentUseCase', () => {
     const input = {
       amountInCents: 100,
       idempotencyKey: 'concurrent-key',
-      requestHash: 'hash-1',
     };
 
     const [payment1, payment2] = await Promise.all([
@@ -89,6 +94,6 @@ describe('CreatePaymentUseCase', () => {
       useCase.execute(input),
     ]);
 
-    expect(payment1.id).toBe(payment2.id);
+    assert.equal(payment1.id, payment2.id);
   });
 });

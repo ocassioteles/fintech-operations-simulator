@@ -23,6 +23,15 @@ const getPaymentParamsSchema = z
   .strict();
 
 /**
+ * JSON body accepted by PATCH /payments/:id/status.
+ */
+const updatePaymentStatusRequestSchema = z
+  .object({
+    status: z.nativeEnum(PaymentStatus),
+  })
+  .strict();
+
+/**
  * JSON representation returned by POST /payments and GET /payments/:id.
  */
 const paymentResponseSchema = z
@@ -38,11 +47,15 @@ const paymentResponseSchema = z
 type CreatePaymentRequest = z.infer<typeof createPaymentRequestSchema>;
 type GetPaymentParams = z.infer<typeof getPaymentParamsSchema>;
 type PaymentResponse = z.infer<typeof paymentResponseSchema>;
+type UpdatePaymentStatusRequest = z.infer<
+  typeof updatePaymentStatusRequestSchema
+>;
 
 const paymentHttpStatus = {
   createSuccess: 201,
   retrievalSuccess: 200,
   invalidInput: 400,
+  notFound: 404,
 } as const;
 
 export {
@@ -50,7 +63,9 @@ export {
   getPaymentParamsSchema,
   paymentHttpStatus,
   paymentResponseSchema,
+  updatePaymentStatusRequestSchema,
   type CreatePaymentRequest,
   type GetPaymentParams,
   type PaymentResponse,
+  type UpdatePaymentStatusRequest,
 };

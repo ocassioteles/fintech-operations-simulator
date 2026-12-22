@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../domain/errors/app-error.js';
 import { IdempotencyRecord } from '../domain/idempotency-record.js';
@@ -13,7 +13,6 @@ const createPaymentInputSchema = z
       .int('amountInCents must be an integer')
       .positive('amountInCents must be greater than zero'),
     idempotencyKey: z.string().min(1, 'idempotencyKey is required'),
-    requestHash: z.string().min(1, 'requestHash is required'),
   })
   .strict();
 
@@ -36,6 +35,11 @@ class CreatePaymentUseCase {
     }
 
     const now = new Date();
+    const requestHash = createHash('sha256')
+      .update(
+        JSON.stringify({ amountInCents: validation.data.amountInCents })
+      )
+      .digest('hex');
 
     const payment = new Payment(
       randomUUID(),
@@ -48,7 +52,7 @@ class CreatePaymentUseCase {
     const idempotencyRecord = new IdempotencyRecord(
       validation.data.idempotencyKey,
       payment.id,
-      validation.data.requestHash,
+      requestHash,
       now
     );
 

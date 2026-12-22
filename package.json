@@ -7,6 +7,12 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc --skipLibCheck",
     "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs all",
+    "test:harness": "node --test --test-concurrency=1 scripts/test.test.mjs",
+    "test:unit": "node scripts/test.mjs unit",
+    "test:integration": "node scripts/test.mjs integration",
+    "test:coverage": "node scripts/test.mjs coverage",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:generate": "prisma generate"
@@ -15,11 +21,11 @@
     "@prisma/client": "^6.19.3",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "zod": "^4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "@types/node": "^26.2.0",
+    "@types/node": "22.20.8",
     "prisma": "^6.19.3",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2"

@@ -8,6 +8,12 @@ import { PaymentStatus } from '../../domain/payment-status.js';
 class PrismaPaymentRepository implements PaymentRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
+  async findById(id: string): Promise<Payment | null> {
+    const payment = await this.prisma.payment.findUnique({ where: { id } });
+
+    return payment ? this.toDomain(payment) : null;
+  }
+
   async findOrCreateByIdempotencyKey(
     payment: Payment,
     idempotencyRecord: IdempotencyRecord
@@ -62,6 +68,15 @@ class PrismaPaymentRepository implements PaymentRepository {
         'PAYMENT_CREATION_FAILED'
       );
     }
+  }
+
+  async update(payment: Payment): Promise<Payment> {
+    const persistedPayment = await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: { status: payment.status },
+    });
+
+    return this.toDomain(persistedPayment);
   }
 
   private toDomain(payment: {
