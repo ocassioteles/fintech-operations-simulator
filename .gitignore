@@ -29,7 +29,6 @@ credentials.json
 **/.config/gcloud/
 **/.docker/config.json
 /src/generated/prisma
-scripts/
 docs/
 .codex/
 .agents/
@@ -39,7 +38,6 @@ contrato-comum.md
 /.test-removal-backup-*/
 
 # Portable Harness files
-/scripts/*
 !/scripts/checker-filesystem-probe.ps1
 !/scripts/diagnosing-skills.test.mjs
 !/scripts/harness-policy.test.mjs
