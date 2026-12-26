@@ -1,24 +1,18 @@
 import { z } from 'zod';
+import { createPaymentInputSchema } from '../../application/create-payment.js';
 import { PaymentStatus } from '../../domain/payment-status.js';
 
 /**
  * JSON body accepted by POST /payments.
  */
-const createPaymentRequestSchema = z
-  .object({
-    amountInCents: z
-      .number()
-      .int('amountInCents must be an integer')
-      .positive('amountInCents must be greater than zero'),
-  })
-  .strict();
+const createPaymentRequestSchema = createPaymentInputSchema.pick({ amountInCents: true });
 
 /**
  * Route parameters accepted by GET /payments/:id.
  */
 const getPaymentParamsSchema = z
   .object({
-    id: z.string().min(1, 'id is required'),
+    id: z.string().length(36).regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
   })
   .strict();
 
@@ -53,9 +47,8 @@ type UpdatePaymentStatusRequest = z.infer<
 
 const paymentHttpStatus = {
   createSuccess: 201,
+  replaySuccess: 200,
   retrievalSuccess: 200,
-  invalidInput: 400,
-  notFound: 404,
 } as const;
 
 export {

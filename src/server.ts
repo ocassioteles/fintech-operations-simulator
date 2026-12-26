@@ -13,6 +13,12 @@ const webhookService = new WebhookService(eventBus);
 paymentWorker.start();
 webhookService.start();
 
-app.listen(env.PORT, () => {
-  console.log(`🚀 Server is listening at http://localhost:${env.PORT}`);
+const host = '127.0.0.1';
+app.listen(env.PORT, host, (error?: Error) => {
+  if (error) {
+    console.error(JSON.stringify({ level: 'error', code: 'SERVER_LISTEN_FAILED' }));
+    process.exitCode = 1;
+    return;
+  }
+  console.log(JSON.stringify({ level: 'info', code: 'SERVER_LISTENING', host, port: env.PORT }));
 });

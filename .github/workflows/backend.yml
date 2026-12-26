@@ -1,0 +1,36 @@
+name: Backend
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CHECKPOINT_DISABLE: '1'
+      PRISMA_HIDE_UPDATE_MESSAGE: '1'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.16.0'
+      - name: Install from lockfile
+        run: npm ci --ignore-scripts --include=dev --include=optional --no-audit --no-fund
+      - name: Generate Prisma Client
+        run: node --import ./scripts/test-isolation.mjs ./node_modules/prisma/build/index.js generate --schema ./prisma/schema.prisma
+      - name: Validate Prisma schema
+        run: node --import ./scripts/test-isolation.mjs ./node_modules/prisma/build/index.js validate --schema ./prisma/schema.prisma
+        env:
+          DATABASE_URL: 'file:./ci-schema-validation.db'
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:harness

@@ -1,10 +1,14 @@
-import { NextFunction, Request, Response, Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { CreatePaymentUseCase } from '../../application/create-payment.js';
-import { AppError } from '../../domain/errors/app-error.js';
+import { ManagePaymentUseCase } from '../../application/manage-payment.js';
+import type { PaymentAuthenticator } from '../../application/ports/payment-authenticator.js';
+import { validationError } from '../../application/validation-error.js';
 import type { Payment } from '../../domain/payment.js';
 import { prisma } from '../../infra/database/prisma.js';
 import { PrismaPaymentRepository } from '../../infra/database/prisma-payment-repository.js';
 import { eventBus } from '../../infra/events/event-bus.js';
+import { authenticatePayment, type PaymentLocals } from '../middlewares/authenticate-payment.js';
+import { parsePaymentJson } from '../middlewares/parse-payment-json.js';
 import {
   createPaymentRequestSchema,
   getPaymentParamsSchema,
@@ -12,10 +16,6 @@ import {
   paymentResponseSchema,
   updatePaymentStatusRequestSchema,
 } from '../schemas/payment.schema.js';
-
-const router = Router();
-const paymentRepository = new PrismaPaymentRepository(prisma);
-const createPaymentUseCase = new CreatePaymentUseCase(paymentRepository);
 
 function toPaymentResponse(payment: Payment) {
   return paymentResponseSchema.parse({
@@ -31,105 +31,82 @@ function getPaymentId(params: unknown): string {
   const validation = getPaymentParamsSchema.safeParse(params);
 
   if (!validation.success) {
-    throw new AppError(
-      'Invalid payment id',
-      paymentHttpStatus.invalidInput,
-      'VALIDATION_ERROR',
-      validation.error.issues
-    );
+    throw validationError(validation.error);
   }
 
   return validation.data.id;
 }
 
-async function getExistingPayment(id: string): Promise<Payment> {
-  const payment = await paymentRepository.findById(id);
+export function createPaymentRoutes(authenticate: PaymentAuthenticator) {
+  const router = Router();
+  const paymentRepository = new PrismaPaymentRepository(prisma);
+  const createPayment = new CreatePaymentUseCase(paymentRepository);
+  const managePayment = new ManagePaymentUseCase(paymentRepository);
 
-  if (!payment) {
-    throw new AppError(
-      'Payment not found',
-      paymentHttpStatus.notFound,
-      'PAYMENT_NOT_FOUND'
-    );
-  }
-
-  return payment;
-}
-
-router.post(
-  '/payments',
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
+  router.post(
+    '/payments',
+    authenticatePayment(authenticate, 'client'),
+    parsePaymentJson,
+    async (req: Request, res: Response<unknown, PaymentLocals>): Promise<void> => {
       const validation = createPaymentRequestSchema.safeParse(req.body);
 
       if (!validation.success) {
-        throw new AppError(
-          'Invalid payment request',
-          paymentHttpStatus.invalidInput,
-          'VALIDATION_ERROR',
-          validation.error.issues
-        );
+        throw validationError(validation.error);
       }
 
-      const payment = await createPaymentUseCase.execute({
+      const keyHeaders = req.headersDistinct['x-idempotency-key'];
+      if (keyHeaders?.length !== 1) {
+        throw validationError();
+      }
+
+      const { kind, payment } = await createPayment.execute({
         ...validation.data,
-        idempotencyKey: req.header('x-idempotency-key'),
-      });
+        idempotencyKey: keyHeaders[0],
+      }, res.locals.paymentIdentity);
 
-      eventBus.emitPaymentCreated(payment);
-
-      res.status(paymentHttpStatus.createSuccess).json(toPaymentResponse(payment));
-    } catch (error) {
-      if (error instanceof AppError) {
-        next(error);
-        return;
+      const body = toPaymentResponse(payment);
+      if (kind === 'created') {
+        try {
+          eventBus.emitPaymentCreated(payment);
+        } catch {
+          console.error(JSON.stringify({ level: 'error', code: 'PAYMENT_CREATION_SIGNAL_FAILED' }));
+        }
       }
-
-      next(error);
+      const status = kind === 'created' ? paymentHttpStatus.createSuccess : paymentHttpStatus.replaySuccess;
+      res.status(status).json(body);
     }
-  }
-);
+  );
 
-router.get(
-  '/payments/:id',
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const payment = await getExistingPayment(getPaymentId(req.params));
-
+  router.get(
+    '/payments/:id',
+    authenticatePayment(authenticate),
+    parsePaymentJson,
+    async (req: Request, res: Response<unknown, PaymentLocals>): Promise<void> => {
+      const payment = await managePayment.getOwned(getPaymentId(req.params), res.locals.paymentIdentity);
       res.status(paymentHttpStatus.retrievalSuccess).json(toPaymentResponse(payment));
-    } catch (error) {
-      next(error);
     }
-  }
-);
+  );
 
-router.patch(
-  '/payments/:id/status',
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
+  router.patch(
+    '/payments/:id/status',
+    authenticatePayment(authenticate, 'operator'),
+    parsePaymentJson,
+    async (req: Request, res: Response<unknown, PaymentLocals>): Promise<void> => {
       const validation = updatePaymentStatusRequestSchema.safeParse(req.body);
 
       if (!validation.success) {
-        throw new AppError(
-          'Invalid payment status update',
-          paymentHttpStatus.invalidInput,
-          'VALIDATION_ERROR',
-          validation.error.issues
-        );
+        throw validationError(validation.error);
       }
 
-      const payment = await getExistingPayment(getPaymentId(req.params));
-      payment.transitionTo(validation.data.status);
-
-      const updatedPayment = await paymentRepository.update(payment);
+      const updatedPayment = await managePayment.updateStatus(
+        getPaymentId(req.params), validation.data.status, res.locals.paymentIdentity,
+      );
       eventBus.emitPaymentUpdated(updatedPayment);
       res.status(paymentHttpStatus.retrievalSuccess).json(
         toPaymentResponse(updatedPayment)
       );
-    } catch (error) {
-      next(error);
     }
-  }
-);
+  );
 
-export { router as paymentRoutes };
+  return router;
+}

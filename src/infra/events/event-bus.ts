@@ -21,7 +21,11 @@ class EventBus {
   }
 
   emitPaymentUpdated(payment: Payment): void {
-    this.emitter.emit('payment.updated', payment);
+    try {
+      this.emitter.emit('payment.updated', payment);
+    } catch {
+      console.error(JSON.stringify({ level: 'error', code: 'PAYMENT_UPDATE_SIGNAL_FAILED' }));
+    }
   }
 }
 

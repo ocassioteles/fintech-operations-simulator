@@ -14,19 +14,92 @@ enum PaymentStatus {
   FAILED
 }
 
+enum EscrowStatus {
+  HELD
+  RELEASED
+  RETURNED
+}
+
 model Payment {
-  id                String             @id
+  id                String               @id
+  ownerId           String?
   amountInCents     Int
-  status            PaymentStatus      @default(PENDING)
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  status            PaymentStatus        @default(PENDING)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
   idempotencyRecord IdempotencyRecord?
+  creationEvent     PaymentCreatedEvent?
+  statusEvents      PaymentStatusEvent[]
+  escrow            Escrow?
+}
+
+model Escrow {
+  id               String            @id
+  paymentId        String            @unique
+  payerId          String
+  beneficiaryId    String
+  amountInCents    Int
+  status           EscrowStatus      @default(HELD)
+  releaseCondition String
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  payment          Payment           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  events           EscrowEvent[]
+  idempotency      EscrowIdempotency[]
+}
+
+model EscrowEvent {
+  id               String   @id
+  escrowId         String
+  action           String
+  fromStatus       EscrowStatus?
+  toStatus         EscrowStatus
+  actorId          String
+  reason           String?
+  releaseCondition String
+  createdAt        DateTime @default(now())
+  escrow           Escrow   @relation(fields: [escrowId], references: [id], onDelete: Restrict)
+
+  @@index([escrowId, createdAt, id])
+}
+
+model EscrowIdempotency {
+  ownerId        String
+  operation      String
+  idempotencyKey String
+  requestHash    String
+  escrowId       String
+  createdAt      DateTime @default(now())
+  escrow         Escrow   @relation(fields: [escrowId], references: [id], onDelete: Restrict)
+
+  @@id([ownerId, operation, idempotencyKey])
+  @@unique([escrowId, operation])
 }
 
 model IdempotencyRecord {
-  idempotencyKey String   @id
+  operation      String
+  idempotencyKey String
+  ownerScope     String
   paymentId      String   @unique
   requestHash    String
   createdAt      DateTime @default(now())
   payment        Payment  @relation(fields: [paymentId], references: [id])
+
+  @@id([operation, idempotencyKey, ownerScope])
+}
+
+model PaymentCreatedEvent {
+  paymentId String   @id
+  createdAt DateTime @default(now())
+  payment   Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+}
+
+model PaymentStatusEvent {
+  paymentId  String
+  fromStatus PaymentStatus
+  toStatus   PaymentStatus
+  createdAt  DateTime      @default(now())
+  payment    Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@id([paymentId, toStatus])
 }

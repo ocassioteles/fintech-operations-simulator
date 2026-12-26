@@ -1,86 +1,133 @@
 import { Prisma, PrismaClient } from '@prisma/client';
-import { PaymentRepository } from '../../application/ports/payment-repository.js';
-import { AppError } from '../../domain/errors/app-error.js';
+import { PaymentPersistenceError } from '../../application/ports/payment-persistence-error.js';
+import type { PaymentCreationResult, PaymentRepository } from '../../application/ports/payment-repository.js';
 import { IdempotencyRecord } from '../../domain/idempotency-record.js';
 import { Payment } from '../../domain/payment.js';
 import { PaymentStatus } from '../../domain/payment-status.js';
+
+const unavailableCodes = new Set(['P1001', 'P1002', 'P1008', 'P2024', 'P2034']);
+const creationOperation = 'payment.create';
+const reservedLegacyScope = '';
+
+function persistenceError(
+  operation: PaymentPersistenceError['operation'],
+  cause: unknown
+): PaymentPersistenceError {
+  const code = cause instanceof Prisma.PrismaClientKnownRequestError ? cause.code
+    : cause instanceof Prisma.PrismaClientInitializationError ? cause.errorCode
+    : undefined;
+  return new PaymentPersistenceError(operation, code !== undefined && unavailableCodes.has(code), cause);
+}
 
 class PrismaPaymentRepository implements PaymentRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
   async findById(id: string): Promise<Payment | null> {
-    const payment = await this.prisma.payment.findUnique({ where: { id } });
-
-    return payment ? this.toDomain(payment) : null;
+    try {
+      const payment = await this.prisma.payment.findUnique({ where: { id } });
+      return payment ? this.toDomain(payment) : null;
+    } catch (cause) {
+      throw persistenceError('find', cause);
+    }
   }
 
   async findOrCreateByIdempotencyKey(
     payment: Payment,
     idempotencyRecord: IdempotencyRecord
-  ): Promise<Payment> {
+  ): Promise<PaymentCreationResult> {
+    const { ownerId } = payment;
+    if (ownerId === null) {
+      throw persistenceError('create', new Error('Payment creation requires an owner'));
+    }
+    const ownerScope = `client:${ownerId}`;
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const existingRecord = await transaction.idempotencyRecord.findUnique({
-          where: { idempotencyKey: idempotencyRecord.idempotencyKey },
-          include: { payment: true },
-        });
+      const existing = await this.findExistingCreation(ownerId, ownerScope, idempotencyRecord);
+      if (existing) return existing;
 
-        if (existingRecord) {
-          return this.toDomain(existingRecord.payment);
-        }
-
-        const persistedPayment = await transaction.payment.create({
+      // Start the write transaction with an INSERT to avoid upgrading a SQLite read lock.
+      const [persistedPayment] = await this.prisma.$transaction([
+        this.prisma.payment.create({
           data: {
             id: payment.id,
+            ownerId,
             amountInCents: payment.amountInCents,
             status: payment.status,
           },
-        });
-
-        await transaction.idempotencyRecord.create({
+        }),
+        this.prisma.idempotencyRecord.create({
           data: {
+            operation: creationOperation,
+            ownerScope,
             idempotencyKey: idempotencyRecord.idempotencyKey,
-            paymentId: persistedPayment.id,
+            paymentId: payment.id,
             requestHash: idempotencyRecord.requestHash,
           },
-        });
-
-        return this.toDomain(persistedPayment);
-      });
+        }),
+        this.prisma.paymentCreatedEvent.create({ data: { paymentId: payment.id } }),
+      ]);
+      return { kind: 'created', payment: this.toDomain(persistedPayment) };
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        const existingRecord = await this.prisma.idempotencyRecord.findUnique({
-          where: { idempotencyKey: idempotencyRecord.idempotencyKey },
-          include: { payment: true },
-        });
-
-        if (existingRecord) {
-          return this.toDomain(existingRecord.payment);
+        try {
+          const existing = await this.findExistingCreation(ownerId, ownerScope, idempotencyRecord);
+          if (existing) return existing;
+        } catch (cause) {
+          throw persistenceError('create', cause);
         }
       }
-
-      throw new AppError(
-        'Unable to create payment',
-        500,
-        'PAYMENT_CREATION_FAILED'
-      );
+      throw persistenceError('create', error);
     }
   }
 
-  async update(payment: Payment): Promise<Payment> {
-    const persistedPayment = await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: { status: payment.status },
+  private async findExistingCreation(
+    ownerId: string,
+    ownerScope: string,
+    idempotencyRecord: IdempotencyRecord,
+  ): Promise<PaymentCreationResult | null> {
+    const existing = await this.prisma.idempotencyRecord.findFirst({
+      where: {
+        operation: creationOperation,
+        idempotencyKey: idempotencyRecord.idempotencyKey,
+        ownerScope: { in: [reservedLegacyScope, ownerScope] },
+      },
+      // A reserved legacy key takes precedence over an owned record.
+      orderBy: { ownerScope: 'asc' },
+      include: { payment: true },
     });
+    if (!existing) return null;
+    if (existing.ownerScope === reservedLegacyScope || existing.payment.ownerId !== ownerId
+      || existing.requestHash !== idempotencyRecord.requestHash) {
+      return { kind: 'conflict' };
+    }
+    return { kind: 'replayed', payment: this.toDomain(existing.payment) };
+  }
 
-    return this.toDomain(persistedPayment);
+  async updateStatus(payment: Payment, expectedStatus: PaymentStatus): Promise<Payment | null> {
+    const { id, status, updatedAt } = payment;
+    try {
+      const [persistedPayment] = await this.prisma.$transaction([
+        this.prisma.payment.update({
+          where: { id, status: expectedStatus },
+          data: { status, updatedAt },
+        }),
+        this.prisma.paymentStatusEvent.create({
+          data: { paymentId: id, fromStatus: expectedStatus, toStatus: status, createdAt: updatedAt },
+        }),
+      ]);
+      return this.toDomain(persistedPayment);
+    } catch (cause) {
+      // A missed conditional update aborts the batch before the event insert.
+      if (cause instanceof Prisma.PrismaClientKnownRequestError && cause.code === 'P2025') return null;
+      throw persistenceError('update', cause);
+    }
   }
 
   private toDomain(payment: {
     id: string;
+    ownerId: string | null;
     amountInCents: number;
     status: string;
     createdAt: Date;
@@ -91,7 +138,8 @@ class PrismaPaymentRepository implements PaymentRepository {
       payment.amountInCents,
       payment.status as PaymentStatus,
       payment.createdAt,
-      payment.updatedAt
+      payment.updatedAt,
+      payment.ownerId
     );
   }
 }

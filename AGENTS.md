@@ -54,39 +54,48 @@ card scope and numbered acceptance criteria, and records approval of the card.
 
 **Card aprovado → Implementação e testes → Checker independente → Aceite final.**
 
-1. **Start or resume.** `Execute CARD-ID` authorizes implementing the named,
-   previously approved card within its scope and effective permissions. Read the
-   card and its epic. Check for recorded human approval, defined rules and
-   criteria, and resolved blockers. `Depends-on` must be a JSON list of card IDs.
-   Each dependency must be `accepted` with evidence. Missing IDs, cycles and
-   unrecognized statuses block execution. Start at `specified`. For a card in
-   progress, preserve completed checkpoints and their evidence when still valid,
-   and resume at the first pending mini-task or review step. Record the command
-   if the card has an execution authorization field. An inherited template field
-   or checklist item alone adds neither a second approval nor a mandatory audit.
-   Evidence for the card's own implementation, tests and review is produced in
-   those steps.
-2. **Implement and test.** Make the smallest complete change within the card's
-   scope and run its checks. Record evidence, results and gaps by criterion and
-   update the mini-tasks as they are completed. A failed check that can be fixed
-   within the card calls for correction and retesting.
+1. **Start or resume.** Read the card and its epic. Use `specified` when the
+   scope, rules and numbered criteria are defined and explicitly approved by the
+   human owner. `Execute CARD-ID` authorizes implementation, routine tests and
+   in-scope corrections within effective permissions without another scope
+   confirmation. The owner may explicitly approve the specification and give
+   the execution command in the same message. Record the command in the card
+   when the field exists. Check `Depends-on` as a JSON list of stable card IDs.
+   Each dependency must be `accepted` with evidence. Missing IDs, cycles,
+   unrecognized statuses and unresolved prerequisites block the affected work.
+   For a card in progress, reuse valid authorizations, checkpoints and evidence.
+   Resume at the first pending mini-task or review step.
+2. **Implement and test.** Make the smallest complete change within scope.
+   Fix correctable failures autonomously and rerun affected checks. Record
+   results and gaps by criterion and mark mini-tasks as they are completed.
 3. **Obtain independent review.** Explicitly invoke `$checker` in a fresh,
    separate context. The Checker reviews the card, relevant diffs, new files
-   and evidence, and marks each criterion `OK`, `FAIL` or `NO EVIDENCE`. The
-   Checker works read-only and may use temporary fixtures owned by the runner
-   only for pre-inspected, permitted checks. If the profile denies those checks,
-   the implementer or human supplies the results. The Checker never installs
-   dependencies, migrates development data or mutates Git. Reserve a separate
-   audit of security, architecture, regression risks and evidence for critical
-   changes, material risks or explicit requests. After corrections, repeat the
-   affected checks and return the affected criteria to independent review,
-   including the audit when applicable.
+   and evidence, and marks each criterion `OK`, `FAIL` or `NO EVIDENCE`.
+   If isolation cannot be verified, continue with documentary review through
+   read-only inspection of permitted files, Git metadata and retained evidence.
+   Disclose the isolation limitation and affected criteria in the report.
+   Require verified effective isolation for operational checks and security
+   or permission criteria that depend on it.
+   Record uncovered criteria as `NO EVIDENCE` and evidenced contradictions as
+   `FAIL`. In qualified contexts, use only pre-inspected, permitted checks and
+   reuse applicable evidence when a check is unavailable. Follow the Checker
+   skill and the [Harness guide](docs/harness.md#checker-review-and-operational-validation).
+   The Checker never installs dependencies, migrates development data or mutates
+   Git. A separate audit is required for critical changes, material risks or
+   explicit requests.
+   After correcting findings, return the affected criteria to independent
+   review and to the audit when applicable.
 4. **Await final acceptance.** The human owner accepts the card explicitly after
    the criteria have evidence and pass independent review, and any required audit
-   findings are resolved. Stop at the boundary of the named card.
+   findings are resolved. Documentary review can satisfy the independent review
+   step when it covers all required criteria. Pending operational criteria block
+   closure of the cards that require them. Stop at the boundary of the named card.
 
-Pause an affected step only for a real blocker. Report the cause and the action
-needed to resume. Continue any independent work within the card's scope.
+Pause an affected step only for a real blocker. Record the cause, affected work
+and action needed to resume. Continue any independent work within the card's
+approved scope. Review evidence for the current card is produced during that
+review. Record any acceptance of implementation separately when independent
+review or a required audit is still pending.
 
 ## Operational permissions
 

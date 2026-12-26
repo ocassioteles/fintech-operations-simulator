@@ -7,7 +7,8 @@ export class Payment {
     public readonly amountInCents: number,
     public status: PaymentStatus,
     public readonly createdAt: Date,
-    public updatedAt: Date
+    public updatedAt: Date,
+    public readonly ownerId: string | null = null
   ) {}
 
   transitionTo(status: PaymentStatus): void {
@@ -22,14 +23,14 @@ export class Payment {
     };
 
     if (!allowedTransitions[this.status].includes(status)) {
-      throw new AppError(
-        `Cannot transition payment from ${this.status} to ${status}`,
-        400,
-        'INVALID_STATUS_TRANSITION'
-      );
+      throw invalidStatusTransition();
     }
 
     this.status = status;
     this.updatedAt = new Date();
   }
+}
+
+export function invalidStatusTransition(): AppError {
+  return new AppError('Payment status transition is not allowed', 409, 'INVALID_STATUS_TRANSITION');
 }

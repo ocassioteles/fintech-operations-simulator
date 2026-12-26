@@ -1,4 +1,5 @@
 import type { PaymentRepository } from '../ports/payment-repository.js';
+import { transitionPayment } from '../transition-payment.js';
 import { PaymentStatus } from '../../domain/payment-status.js';
 import type { EventBus } from '../../infra/events/event-bus.js';
 
@@ -41,8 +42,8 @@ class PaymentWorker {
         return;
       }
 
-      payment.transitionTo(PaymentStatus.PROCESSING);
-      const processingPayment = await this.paymentRepository.update(payment);
+      const processingPayment = await transitionPayment(this.paymentRepository, payment, PaymentStatus.PROCESSING);
+      if (!processingPayment) return;
       this.eventBus.emitPaymentUpdated(processingPayment);
 
       await new Promise<void>((resolve) => {
@@ -55,11 +56,10 @@ class PaymentWorker {
         return;
       }
 
-      currentPayment.transitionTo(PaymentStatus.SUCCEEDED);
-      const completedPayment = await this.paymentRepository.update(currentPayment);
-      this.eventBus.emitPaymentUpdated(completedPayment);
-    } catch (error) {
-      console.error('Payment processing failed', error);
+      const completedPayment = await transitionPayment(this.paymentRepository, currentPayment, PaymentStatus.SUCCEEDED);
+      if (completedPayment) this.eventBus.emitPaymentUpdated(completedPayment);
+    } catch {
+      console.error(JSON.stringify({ level: 'error', code: 'PAYMENT_PROCESSING_FAILED' }));
     } finally {
       this.inFlightPaymentIds.delete(paymentId);
     }
